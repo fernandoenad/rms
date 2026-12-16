@@ -387,14 +387,79 @@ class ApplicationController extends Controller
     }
 
 
+    private function taggedApplicationsQuery(Vacancy $vacancy)
+    {
+        return Application::with(['station', 'assessment'])
+            ->where('vacancy_id', '=', $vacancy->id)
+            ->where('station_id', '!=', -1);
+    }
+
     public function vacancy_show_tagged(Vacancy $vacancy)
     {
-        $applications = Application::with(['station', 'assessment'])
-            ->where('vacancy_id', '=', $vacancy->id)
-            ->where('station_id', '!=', -1)
-            ->get();
+        $applications = $this->taggedApplicationsQuery($vacancy)->get();
 
         return view('admin.applications.list.tagged', ['vacancy' => $vacancy, 'applications' => $applications]);
+    }
+
+    public function exportTaggedCsv(Vacancy $vacancy)
+    {
+        $filename = 'tagged-applications-' . $vacancy->id . '-' . now()->format('Y-m-d') . '.csv';
+
+        return response()->streamDownload(function () use ($vacancy) {
+            $output = fopen('php://output', 'w');
+
+            try {
+                // UTF-8 BOM for spreadsheet applications; explicit CSV escaping.
+                fwrite($output, "\xEF\xBB\xBF");
+                fputcsv($output, [
+                    'Application Code', 'Last Name', 'First Name', 'Middle Name',
+                    'Email', 'Phone Number', 'Sitio', 'Barangay', 'Municipality',
+                    'ZIP Code', 'Position Applied For', 'Station/Unit',
+                    'Status', 'Date Applied',
+                ], ',', '"', '');
+
+                foreach ($this->taggedApplicationsQuery($vacancy)->lazyById(500) as $application) {
+                    $station = optional($application->station)->name
+                        ? $application->station->name . ' (' . $application->station->code . ')'
+                        : ($application->station_id == 0 ? 'Division' : 'Untagged');
+
+                    $row = [
+                        $application->application_code,
+                        $application->last_name,
+                        $application->first_name,
+                        $application->middle_name,
+                        $application->email,
+                        $application->phone,
+                        $application->sitio,
+                        $application->barangay,
+                        $application->municipality,
+                        $application->zip,
+                        $vacancy->position_title,
+                        $station,
+                        $application->assessment ? $application->assessment->get_status() : 'Not assessed yet',
+                        $application->created_at?->format('Y-m-d H:i:s'),
+                    ];
+
+                    fputcsv($output, array_map([$this, 'safeTaggedCsvCell'], $row), ',', '"', '');
+                }
+            } finally {
+                fclose($output);
+            }
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    private function safeTaggedCsvCell($value): string
+    {
+        $value = (string) $value;
+
+        // Prevent applicant-supplied text from being interpreted as a spreadsheet formula.
+        return preg_match('/^(?:[\t\r\n]|\s*[=+\-@])/u', $value) === 1
+            ? "'" . $value
+            : $value;
     }
 
 
