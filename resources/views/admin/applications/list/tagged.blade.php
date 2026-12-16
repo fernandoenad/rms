@@ -43,6 +43,9 @@
                         </a>
                     </div>
                     <div class="card-body">
+                        <a class="btn btn-success btn-sm float-right ml-2" href="{{ route('admin.applications.vacancy.show.tagged.export', $vacancy) }}" title="Download all tagged applications with contact details">
+                            <i class="fas fa-file-csv"></i> Download CSV
+                        </a>
                         <div class="btn-group float-right">
                             <button type="button" class="btn btn-info btn-sm dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
                                 <i class="fas fa-print"></i> Reports
